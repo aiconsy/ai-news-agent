@@ -14,6 +14,8 @@
 
 ---
 
+**Status:** Public beta (v1.3.0). The package, local pipeline, and test suite are available; live feed/model/TTS/Telegram operation depends on your network, installed tools, provider access, and credentials. No live delivery is performed by CI.
+
 ## What It Does
 
 ```
@@ -41,7 +43,7 @@
 - **🎧 Podcast-style audio** — Natural-sounding TTS briefings delivered as Telegram voice messages
 - **📰 220+ global feeds** — Geopolitics, tech, AI, finance, cybersecurity, science (fully customizable)
 - **🔄 Hourly automation** — Run as a cron job or Hermes Agent skill
-- **🧠 Smart dedup** — 12h rolling window + fuzzy matching (0.6 threshold) — no repeated stories
+- **Smart dedup** — 12h rolling window + fuzzy matching (0.72 threshold) — no repeated stories
 - **📊 Source tiers** — Reuters/BBC/NYT → Tier 1 (highest trust), everything else → Tier 2–3
 - **🌙 Quiet hours** — Pauses during configurable hours (default 22:00–06:00)
 - **🔒 Auto fallback** — If Ollama is down, falls back to OpenRouter automatically
@@ -61,7 +63,9 @@
 ```bash
 git clone https://github.com/AI-Consy/ai-news-agent.git
 cd ai-news-agent
-pip install -e .
+uv venv .venv
+uv pip install --python .venv/Scripts/python.exe -e ".[dev]"  # Windows
+# Linux/macOS: use .venv/bin/python instead of .venv/Scripts/python.exe
 ```
 
 ### Configure
