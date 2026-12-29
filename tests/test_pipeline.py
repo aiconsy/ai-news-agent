@@ -248,7 +248,11 @@ def test_llm_payload_matches_the_endpoint():
     assert _parse_batch_response("<think>HIGH HIGH HIGH</think>\nL\nM", 2) == ["LOW", "MEDIUM"]
 
 
-def test_safe_fetch_urls():
+def test_safe_fetch_urls(monkeypatch):
+    monkeypatch.setattr(
+        "ai_news_agent.deepread.socket.getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("93.184.216.34", 443))],
+    )
     assert is_safe_fetch_url("https://example.com/a")
     assert is_safe_fetch_url("http://8.8.8.8/dns")
     assert not is_safe_fetch_url("http://localhost/admin")
@@ -265,6 +269,27 @@ def test_safe_fetch_urls():
     assert not is_safe_fetch_url("http://2130706433/")
 
 
+def test_dns_resolution_rejects_private_addresses(monkeypatch):
+    import ai_news_agent.deepread as deepread
+
+    monkeypatch.setattr(
+        deepread.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("10.1.2.3", 0))],
+    )
+    assert not is_safe_fetch_url("https://public-looking.example/story")
+
+
+def test_feed_fetch_rejects_private_url_before_open(monkeypatch):
+    import ai_news_agent.feeds as feeds_module
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("unsafe feed must not be opened")
+
+    monkeypatch.setattr(feeds_module.urllib.request, "build_opener", boom)
+    assert feeds_module._fetch_raw("http://127.0.0.1/feed") is None
+
+
 def test_deep_read_does_not_follow_private_redirects(monkeypatch):
     calls = []
 
@@ -273,6 +298,9 @@ def test_deep_read_does_not_follow_private_redirects(monkeypatch):
             self.status_code = status
             self.headers = headers
             self.text = text
+
+        def close(self):
+            pass
 
         def raise_for_status(self):
             if self.status_code >= 400:
@@ -284,9 +312,42 @@ def test_deep_read_does_not_follow_private_redirects(monkeypatch):
             return Resp(302, {"Location": "http://169.254.169.254/latest/meta-data"})
         raise AssertionError(url)
 
+    monkeypatch.setattr(
+        "ai_news_agent.deepread.socket.getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("93.184.216.34", 443))],
+    )
     monkeypatch.setattr("ai_news_agent.deepread.requests.get", fake_get)
     assert deep_read_article("https://news.example/story") is None
     assert calls == ["https://news.example/story"]
+
+
+def test_deep_read_rejects_oversized_article_before_reading(monkeypatch):
+    import ai_news_agent.deepread as deepread
+
+    class Response:
+        status_code = 200
+        headers = {"Content-Length": str(deepread.MAX_ARTICLE_BYTES + 1)}
+        encoding = "utf-8"
+        closed = False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, **_kwargs):
+            raise AssertionError("oversized response body should not be read")
+
+        def close(self):
+            self.closed = True
+
+    response = Response()
+    monkeypatch.setattr(
+        deepread.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("93.184.216.34", 443))],
+    )
+    monkeypatch.setattr(deepread.requests, "get", lambda *_args, **_kwargs: response)
+    assert deepread._fetch_html("https://news.example/story", timeout=1) is None
+    assert response.closed
 
 
 def test_dedup_does_not_remember_stories_before_a_briefing(tmp_path, monkeypatch):

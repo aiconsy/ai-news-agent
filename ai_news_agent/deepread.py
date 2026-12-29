@@ -3,6 +3,7 @@
 import ipaddress
 import logging
 import re
+import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin, urlparse
@@ -27,6 +28,9 @@ BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 )
+
+
+MAX_ARTICLE_BYTES = 5_000_000
 
 
 def _literal_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -67,7 +71,14 @@ def is_safe_fetch_url(url: str) -> bool:
         return False
     if _BLOCKED_HOSTS.match(host):
         return False
-    return True
+    try:
+        addresses = {
+            ipaddress.ip_address(result[4][0])
+            for result in socket.getaddrinfo(host, parsed.port, type=socket.SOCK_STREAM)
+        }
+    except (OSError, ValueError):
+        return False
+    return bool(addresses) and all(address.is_global for address in addresses)
 
 
 def _fetch_html(url: str, timeout: int) -> str | None:
@@ -85,12 +96,14 @@ def _fetch_html(url: str, timeout: int) -> str | None:
                 timeout=timeout,
                 verify=True,
                 allow_redirects=False,
+                stream=True,
             )
         except Exception as exc:
             log.debug("requests failed for %s: %s", current, exc)
             return None
         if resp.status_code in (301, 302, 303, 307, 308):
             location = resp.headers.get("Location")
+            resp.close()
             if not location:
                 return None
             current = urljoin(current, location)
@@ -98,9 +111,27 @@ def _fetch_html(url: str, timeout: int) -> str | None:
         try:
             resp.raise_for_status()
         except Exception as exc:
+            resp.close()
             log.debug("status failed for %s: %s", current, exc)
             return None
-        return resp.text
+        try:
+            content_length = resp.headers.get("Content-Length")
+            if content_length and int(content_length) > MAX_ARTICLE_BYTES:
+                log.debug("article too large: %s", current)
+                return None
+            body = bytearray()
+            for chunk in resp.iter_content(chunk_size=64 * 1024):
+                body.extend(chunk)
+                if len(body) > MAX_ARTICLE_BYTES:
+                    log.debug("article exceeded size limit: %s", current)
+                    return None
+            encoding = resp.encoding or "utf-8"
+            return bytes(body).decode(encoding, errors="replace")
+        except (LookupError, ValueError) as exc:
+            log.debug("article decode failed for %s: %s", current, exc)
+            return None
+        finally:
+            resp.close()
     log.debug("too many redirects for %s", url)
     return None
 

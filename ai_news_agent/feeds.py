@@ -98,9 +98,8 @@ def _fetch_raw(url: str, timeout: int = 15) -> bytes | None:
     Never let feedparser fetch directly — always pre-fetch with urllib
     so we control timeouts, headers, and SSL behavior.
     """
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        log.warning(f"Skipping non-http feed URL: {url}")
+    if not is_safe_fetch_url(url):
+        log.warning("Skipping unsafe feed URL")
         return None
     try:
         req = urllib.request.Request(url, headers={
