@@ -350,6 +350,36 @@ def test_deep_read_rejects_oversized_article_before_reading(monkeypatch):
     assert response.closed
 
 
+def test_deep_read_survives_a_connection_dropped_mid_article(monkeypatch):
+    import ai_news_agent.deepread as deepread
+
+    class Response:
+        status_code = 200
+        headers = {}
+        encoding = "utf-8"
+        closed = False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, **_kwargs):
+            yield b"<html>partial"
+            raise deepread.requests.exceptions.ChunkedEncodingError("connection dropped")
+
+        def close(self):
+            self.closed = True
+
+    response = Response()
+    monkeypatch.setattr(
+        deepread.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(None, None, None, None, ("93.184.216.34", 443))],
+    )
+    monkeypatch.setattr(deepread.requests, "get", lambda *_args, **_kwargs: response)
+    assert deepread._fetch_html("https://news.example/story", timeout=1) is None
+    assert response.closed
+
+
 def test_dedup_does_not_remember_stories_before_a_briefing(tmp_path, monkeypatch):
     monkeypatch.setattr("ai_news_agent.db.DB_PATH", tmp_path / "news.db")
     conn = _get_conn()

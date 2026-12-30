@@ -127,8 +127,9 @@ def _fetch_html(url: str, timeout: int) -> str | None:
                     return None
             encoding = resp.encoding or "utf-8"
             return bytes(body).decode(encoding, errors="replace")
-        except (LookupError, ValueError) as exc:
-            log.debug("article decode failed for %s: %s", current, exc)
+        except Exception as exc:
+            # Streaming moves network errors (timeouts, dropped connections) here.
+            log.debug("article read failed for %s: %s", current, exc)
             return None
         finally:
             resp.close()
