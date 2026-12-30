@@ -39,15 +39,15 @@
 
 ## ✨ Features
 
-- **🆓 Zero-cost operation** — Uses Ollama Cloud subscription models, no per-token charges
+- **Provider-dependent costs** — Local Ollama can run without per-token billing; cloud-provider pricing depends on your account and configuration
 - **🎧 Podcast-style audio** — Natural-sounding TTS briefings delivered as Telegram voice messages
 - **📰 220+ global feeds** — Geopolitics, tech, AI, finance, cybersecurity, science (fully customizable)
 - **🔄 Hourly automation** — Run as a cron job or Hermes Agent skill
 - **Smart dedup** — 12h rolling window + fuzzy matching (0.72 threshold) — no repeated stories
 - **📊 Source tiers** — Reuters/BBC/NYT → Tier 1 (highest trust), everything else → Tier 2–3
 - **🌙 Quiet hours** — Pauses during configurable hours (default 22:00–06:00)
-- **🔒 Auto fallback** — If Ollama is down, falls back to OpenRouter automatically
-- **🛡️ Robust HTTP** — SSL retry, browser UA, trafilatura + readability extraction
+- **Configured fallback** — Tries OpenRouter only when fallback credentials and models are configured
+- **🛡️ Robust HTTP** — TLS verification, response size caps, public-host URL checks, browser UA, trafilatura + readability extraction
 
 ## 🚀 Quick Start
 
