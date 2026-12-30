@@ -204,16 +204,17 @@ def run_pipeline(
                 log.warning("TTS generation failed — delivering text only")
 
         # Deliver
+        delivery_success = True
         if not no_deliver:
             log.info("Delivering briefing to Telegram...")
             noteworthy_count = len(selected)
-            success = deliver_briefing(
+            delivery_success = deliver_briefing(
                 text=briefing_text,
                 audio_path=audio_path,
                 caption=f"📰 News Briefing — {datetime.now(timezone.utc).strftime('%H:%M')} UTC",
                 noteworthy_count=noteworthy_count,
             )
-            log.info(f"Delivery {'succeeded' if success else 'failed'}")
+            log.info(f"Delivery {'succeeded' if delivery_success else 'failed'}")
         else:
             log.info("Delivery skipped (--no-deliver)")
 
@@ -228,6 +229,8 @@ def run_pipeline(
         )
         if stats.get("synthesis_fallback"):
             log.warning("Synthesis fell back to a local list — stories stay unseen for the next run")
+        elif not delivery_success:
+            log.warning("Delivery failed — stories stay unseen for the next run")
         else:
             mark_seen_many(articles, conn)
 
@@ -248,6 +251,7 @@ def run_pipeline(
             "articles": len(selected),
             "word_count": word_count,
             "audio": audio_path is not None,
+            "delivery_success": delivery_success,
             "text_path": text_path,
             "audio_path": audio_path,
             "runtime_seconds": runtime,
