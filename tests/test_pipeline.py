@@ -414,6 +414,42 @@ def test_doctor_hides_secrets(capsys, monkeypatch):
     assert "feed_count:" in report
 
 
+def test_pipeline_offline_text_only_dry_run(tmp_path, monkeypatch):
+    import ai_news_agent.main as main_module
+
+    class Connection:
+        def close(self):
+            pass
+
+    article = {
+        "title": "NATO summit agrees new sanctions",
+        "url": "https://example.com/story",
+        "summary": "Leaders agreed a new package after talks.",
+        "source": "Example News",
+        "tier": 1,
+    }
+    monkeypatch.setattr(main_module, "_is_quiet_hours", lambda: False)
+    monkeypatch.setattr(main_module, "_get_conn", Connection)
+    monkeypatch.setattr(main_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(main_module, "fetch_all_feeds", lambda _feeds: [article.copy()])
+    monkeypatch.setattr(main_module, "load_feeds", lambda: [{"url": "https://example.com/feed"}])
+    monkeypatch.setattr(main_module, "deep_read_articles", lambda _articles: None)
+    monkeypatch.setattr(main_module, "synthesize_briefing", lambda _articles, stats: "# Offline briefing\n\nTest.")
+    monkeypatch.setattr(main_module, "save_briefing", lambda **_kwargs: None)
+    monkeypatch.setattr(main_module, "mark_seen_many", lambda *_args: 1)
+    monkeypatch.setattr(main_module, "cleanup_old", lambda: 0)
+
+    def delivery_must_not_run(*_args, **_kwargs):
+        raise AssertionError("offline dry run attempted Telegram delivery")
+
+    monkeypatch.setattr(main_module, "deliver_briefing", delivery_must_not_run)
+    result = main_module.run_pipeline(force=True, text_only=True, no_deliver=True)
+
+    assert result["status"] == "success"
+    assert Path(result["text_path"]).read_text() == "# Offline briefing\n\nTest."
+    assert result["audio"] is False
+
+
 def test_skill_manifest_is_at_the_repo_root():
     text = (Path(__file__).parent.parent / "SKILL.md").read_text()
     assert text.startswith("---\n")
