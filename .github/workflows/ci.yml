@@ -2,10 +2,41 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
+    name: lint and test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install (locked)
+        run: uv sync --locked --extra dev --python ${{ matrix.python-version }}
+      - name: Lint
+        run: uv run --python ${{ matrix.python-version }} ruff check .
+      - name: Test
+        run: uv run --python ${{ matrix.python-version }} pytest -q
+
+  build:
+    name: build sdist and wheel
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -13,9 +44,16 @@ jobs:
         with:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v10.4.2
-      - name: Install project and dev tools
-        run: uv sync --extra dev
-      - name: Lint
-        run: uv run ruff check .
-      - name: Test
-        run: uv run pytest -q
+        with:
+          enable-cache: true
+      - name: Build
+        run: uv build
+      - name: Check the wheel ships the feed list
+        run: |
+          python - <<'PY'
+          import zipfile, pathlib
+          wheel = next(pathlib.Path("dist").glob("*.whl"))
+          names = zipfile.ZipFile(wheel).namelist()
+          assert "ai_news_agent/data/feeds.json" in names, names
+          print(f"{wheel.name}: {len(names)} files, feed list present")
+          PY

@@ -109,6 +109,7 @@ def run_pipeline(
     log.info("=" * 60)
     log.info("AI News Agent — Pipeline Starting")
     log.info("=" * 60)
+    ensure_runtime_dirs()
 
     # Check quiet hours
     if not force and _is_quiet_hours():
@@ -123,7 +124,7 @@ def run_pipeline(
         feeds = load_feeds()
         if not feeds:
             log.error("No feeds loaded — aborting")
-            return {"status": "error", "error": "no_feeds"}
+            return {"status": "error", "error": "no_feeds", "runtime_seconds": time.time() - start_time}
 
         articles = fetch_all_feeds(feeds)
         log.info(f"Step 1/6: Fetched {len(articles)} articles from {len(feeds)} feeds")
@@ -190,7 +191,10 @@ def run_pipeline(
         # Save text briefing
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         text_path = str(OUTPUT_DIR / f"briefing_{timestamp}.md")
-        Path(text_path).write_text(briefing_text)
+        # Explicit UTF-8: model output contains typographic characters that the
+        # Windows locale encoding (cp1252) can refuse, which used to abort the run
+        # after the model call but before delivery.
+        Path(text_path).write_text(briefing_text, encoding="utf-8")
         log.info(f"Text briefing saved: {text_path}")
 
         # Step 6: TTS and delivery

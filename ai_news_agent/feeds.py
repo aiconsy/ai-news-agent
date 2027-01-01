@@ -31,7 +31,9 @@ def load_feeds(feeds_path: Path | None = None) -> list[dict]:
     if not path.exists():
         log.error(f"Feeds file not found: {path}")
         return []
-    with open(path) as f:
+    # Explicit UTF-8: the default is the locale encoding, which is cp1252 on a
+    # Windows host and cannot decode feed names outside Latin-1.
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
     feeds = data.get("feeds", data) if isinstance(data, dict) else data
     unique = []
@@ -107,10 +109,9 @@ def _fetch_raw(url: str, timeout: int = 15) -> bytes | None:
             "Accept": "application/rss+xml, application/xml, text/xml, */*",
         })
         context = ssl.create_default_context()
-        context.check_hostname = False
+        context.check_hostname = True
         # Certificate verification stays ON. Disabling it let anyone on the path
         # tamper with feed responses and inject content into the briefing.
-        context.check_hostname = True
         context.verify_mode = ssl.CERT_REQUIRED
         opener = urllib.request.build_opener(
             _SafeFeedRedirect,
@@ -224,7 +225,7 @@ def filter_fresh(
     return kept
 
 
-def fetch_all_feeds(feeds: list[dict], delay: float = 0.0) -> list[dict]:
+def fetch_all_feeds(feeds: list[dict]) -> list[dict]:
     """Fetch all RSS feeds in parallel using ThreadPoolExecutor.
 
     Returns deduplicated article list (by URL).
