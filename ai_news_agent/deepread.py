@@ -81,6 +81,20 @@ def is_safe_fetch_url(url: str) -> bool:
     return bool(addresses) and all(address.is_global for address in addresses)
 
 
+def _response_encoding(resp: requests.Response) -> str:
+    """Pick a text encoding for an HTML body.
+
+    `requests` falls back to ISO-8859-1 for `text/*` without a charset
+    parameter, so a UTF-8 page without one was decoded as Latin-1 and every
+    non-ASCII character reached the briefing as mojibake. Prefer UTF-8 when the
+    server does not say which charset it used.
+    """
+    content_type = (resp.headers.get("Content-Type") or "").lower()
+    if "charset=" in content_type:
+        return resp.encoding or "utf-8"
+    return "utf-8"
+
+
 def _fetch_html(url: str, timeout: int) -> str | None:
     """GET a public page. Each redirect hop is checked again before it is followed."""
     current = url
@@ -125,8 +139,7 @@ def _fetch_html(url: str, timeout: int) -> str | None:
                 if len(body) > MAX_ARTICLE_BYTES:
                     log.debug("article exceeded size limit: %s", current)
                     return None
-            encoding = resp.encoding or "utf-8"
-            return bytes(body).decode(encoding, errors="replace")
+            return bytes(body).decode(_response_encoding(resp), errors="replace")
         except Exception as exc:
             # Streaming moves network errors (timeouts, dropped connections) here.
             log.debug("article read failed for %s: %s", current, exc)

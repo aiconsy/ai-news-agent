@@ -34,12 +34,36 @@ def _piper_available() -> bool:
     return True
 
 
+def _intermediate_path(output_path: str, suffix: str) -> str:
+    """A unique scratch file next to the final audio file.
+
+    It must not be derived by string replacement from `output_path`: a caller
+    that passes a path without ".ogg" got the intermediate name equal to the
+    final name, so ffmpeg was asked to read and write the same file. Same
+    directory keeps the final write on one filesystem.
+    """
+    directory = os.path.dirname(os.path.abspath(output_path))
+    handle, path = tempfile.mkstemp(suffix=suffix, dir=directory)
+    os.close(handle)
+    return path
+
+
 def _tts_piper(text: str, output_path: str) -> str | None:
     """Generate audio using Piper TTS CLI.
 
     Piper generates WAV, then we convert to OGG/Opus via ffmpeg.
     """
-    wav_path = output_path.replace(".ogg", ".wav")
+    wav_path = _intermediate_path(output_path, ".wav")
+    try:
+        return _run_piper(text, output_path, wav_path)
+    finally:
+        # The scratch WAV is ours: remove it on every path, including the early
+        # returns before ffmpeg runs.
+        if os.path.exists(wav_path):
+            os.remove(wav_path)
+
+
+def _run_piper(text: str, output_path: str, wav_path: str) -> str | None:
     try:
         # Piper CLI: echo "text" | piper --model model.onnx --output_file out.wav
         cmd = [PIPER_BIN, "--model", PIPER_MODEL, "--output_file", wav_path]
@@ -105,7 +129,15 @@ def _tts_piper(text: str, output_path: str) -> str | None:
 
 def _tts_edge(text: str, output_path: str, voice: str) -> str | None:
     """Generate audio using Edge-TTS (fallback)."""
-    mp3_path = output_path.replace(".ogg", ".mp3")
+    mp3_path = _intermediate_path(output_path, ".mp3")
+    try:
+        return _run_edge(text, output_path, mp3_path, voice)
+    finally:
+        if os.path.exists(mp3_path):
+            os.remove(mp3_path)
+
+
+def _run_edge(text: str, output_path: str, mp3_path: str, voice: str) -> str | None:
     try:
         # The script is long. Passing it as an argument shows it in the process
         # list and can exceed the OS argument limit.
