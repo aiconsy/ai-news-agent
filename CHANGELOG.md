@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `uv.lock` is committed and CI installs with `--locked`, so a fresh clone gets the versions that were tested.
+- Python floor is 3.11 (3.10 is end of life). CI covers 3.11 and 3.15.
+- The feed list and the saved briefing are read and written as UTF-8. The locale encoding (cp1252 on Windows) could not decode a non-ASCII feed name, and could not save a briefing that contained an arrow or CJK text.
+- An HTML page that declares no charset is decoded as UTF-8 instead of ISO-8859-1, which turned accented and non-Latin text in article leads into mojibake.
+- TTS scratch files are created next to the output with a unique name. A caller that passed an output path without `.ogg` made the intermediate name equal to the final name, so ffmpeg was asked to read and write one file; a failed run also left the files behind.
+- `run_pipeline()` creates the runtime directories itself instead of relying on the CLI entry point.
+- `fetch_all_feeds()` no longer advertises a `delay` argument that it never used.
+- Removed a dead `ssl` assignment that disabled hostname checking for one statement.
+- `scripts/run_hourly.sh` is LF-only in the worktree (`.gitattributes`) and passes `shellcheck`.
+
 ## 1.3.0
 
 - Shipped as an agent addon. `SKILL.md` is at the repository root for OpenClaw and Hermes installs, including Hostinger managed agents.

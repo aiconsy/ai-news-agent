@@ -1,0 +1,5 @@
+# Keep every text file LF in the index and in the worktree, so the cron shell
+# scripts run on Linux even when the checkout is made on Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+*.bash text eol=lf

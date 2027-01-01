@@ -7,7 +7,7 @@
 *Turn 220+ RSS feeds into a concise, podcast-style audio briefing — every hour, fully hands-free.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://python.org)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://python.org)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 </div>
@@ -15,6 +15,8 @@
 ---
 
 **Status:** Public beta (v1.3.0). The package, local pipeline, and test suite are available; live feed/model/TTS/Telegram operation depends on your network, installed tools, provider access, and credentials. No live delivery is performed by CI.
+
+CI runs `ruff` and `pytest` on Python 3.11 and 3.15 for every push to `main` and every pull request, and builds the sdist and wheel.
 
 ## What It Does
 
@@ -53,7 +55,7 @@
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.11+
 - [Ollama](https://ollama.com) (local or cloud subscription)
 - `ffmpeg` (for audio conversion)
 - A Telegram bot token ([@BotFather](https://t.me/BotFather))
@@ -63,9 +65,8 @@
 ```bash
 git clone https://github.com/AI-Consy/ai-news-agent.git
 cd ai-news-agent
-uv venv .venv
-uv pip install --python .venv/Scripts/python.exe -e ".[dev]"  # Windows
-# Linux/macOS: use .venv/bin/python instead of .venv/Scripts/python.exe
+uv sync --extra dev     # locked install from uv.lock
+# Without uv: python3 -m pip install -e ".[dev]"
 ```
 
 ### Configure
@@ -231,6 +232,16 @@ Contributions are welcome! Please:
 3. Commit your changes (`git commit -m 'Add my feature'`)
 4. Push to the branch (`git push origin feature/my-feature`)
 5. Open a Pull Request
+
+### Checks before you push
+
+```bash
+uv sync --extra dev
+uv run ruff check .
+uv run pytest -q
+```
+
+The same commands run in CI (`.github/workflows/ci.yml`) on Python 3.11 and 3.15, plus `uv build`. Tests never touch the network: feed, model, TTS, and Telegram calls are mocked.
 
 ## 📄 License
 
