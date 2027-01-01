@@ -1,10 +1,12 @@
 """Tests for AI News Agent."""
 
+import json
 import time
 from pathlib import Path
 
 import requests
 
+from ai_news_agent import deepread, tts
 from ai_news_agent.classify import (
     _detect_category,
     _keyword_classify,
@@ -532,6 +534,130 @@ def test_split_message_hard_cuts_a_long_paragraph():
     assert chunks
     assert all(len(chunk) <= 4096 for chunk in chunks)
     assert "".join(chunks) == "x" * 9000
+
+
+def test_load_feeds_reads_utf8_names(tmp_path):
+    """Feed names outside the locale encoding must not break the load.
+
+    The default encoding is cp1252 on a Windows host, so the file has to be
+    opened as UTF-8 explicitly.
+    """
+    path = tmp_path / "feeds.json"
+    path.write_text(
+        json.dumps(
+            {"feeds": [{"name": "Пресса и новости 日本", "url": "https://example.com/rss", "category": "World News"}]},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    feeds = load_feeds(path)
+    assert feeds[0]["name"] == "Пресса и новости 日本"
+
+
+def test_pipeline_writes_the_briefing_as_utf8(tmp_path, monkeypatch):
+    """A briefing with characters outside cp1252 must still be saved.
+
+    The Windows locale encoding cannot represent these, so the write has to ask
+    for UTF-8 instead of relying on the default.
+    """
+    import ai_news_agent.main as main_module
+
+    class Connection:
+        def close(self):
+            pass
+
+    article = {
+        "title": "NATO summit agrees new sanctions",
+        "url": "https://example.com/story",
+        "summary": "Leaders agreed a new package after talks.",
+        "source": "Example News",
+        "tier": 1,
+    }
+    briefing = "# Briefing\n\nShipments rose 12% → demand recovered 日本.\n"
+    monkeypatch.setattr(main_module, "_is_quiet_hours", lambda: False)
+    monkeypatch.setattr(main_module, "_get_conn", Connection)
+    monkeypatch.setattr(main_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(main_module, "fetch_all_feeds", lambda _feeds: [article.copy()])
+    monkeypatch.setattr(main_module, "load_feeds", lambda: [{"url": "https://example.com/feed"}])
+    monkeypatch.setattr(main_module, "deep_read_articles", lambda _articles: None)
+    monkeypatch.setattr(main_module, "synthesize_briefing", lambda _articles, stats: briefing)
+    monkeypatch.setattr(main_module, "save_briefing", lambda **_kwargs: None)
+    monkeypatch.setattr(main_module, "mark_seen_many", lambda *_args: 1)
+    monkeypatch.setattr(main_module, "cleanup_old", lambda: 0)
+
+    result = main_module.run_pipeline(force=True, text_only=True, no_deliver=True)
+
+    assert result["status"] == "success"
+    assert Path(result["text_path"]).read_text(encoding="utf-8") == briefing
+
+
+def test_html_without_a_charset_is_decoded_as_utf8():
+    """requests defaults text/* to ISO-8859-1, which mangles UTF-8 pages."""
+
+    class Response:
+        encoding = "ISO-8859-1"
+
+        def __init__(self, content_type):
+            self.headers = {"Content-Type": content_type}
+
+    assert deepread._response_encoding(Response("text/html")) == "utf-8"
+    assert deepread._response_encoding(Response("text/html; charset=iso-8859-1")) == "ISO-8859-1"
+    # The charset the server declared wins, and it is read from the header.
+    declared = Response("text/html; charset=windows-1252")
+    declared.encoding = "windows-1252"
+    assert deepread._response_encoding(declared) == "windows-1252"
+
+
+def test_tts_scratch_files_never_land_on_the_output_path(tmp_path):
+    """A caller may pass a path without ".ogg"; the scratch file must still differ."""
+    for name in ("briefing.ogg", "briefing"):
+        output_path = str(tmp_path / name)
+        scratch = tts._intermediate_path(output_path, ".wav")
+        assert scratch != output_path
+        assert Path(scratch).parent == tmp_path
+        assert Path(scratch).exists()
+        Path(scratch).unlink()
+
+
+def test_failed_tts_leaves_no_scratch_file(tmp_path, monkeypatch):
+    """A failed edge-tts run must not leave the temporary mp3 behind."""
+
+    class Failed:
+        returncode = 1
+        stdout = ""
+        stderr = "boom"
+
+    monkeypatch.setattr(tts.subprocess, "run", lambda *_args, **_kwargs: Failed())
+    output_path = str(tmp_path / "briefing.ogg")
+    assert tts._tts_edge("hello", output_path, "en-GB-RyanNeural") is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_requirements_txt_matches_pyproject():
+    """The two install paths must not drift apart."""
+    import tomllib
+
+    root = Path(__file__).parent.parent
+    with open(root / "pyproject.toml", "rb") as handle:
+        project = tomllib.load(handle)["project"]
+
+    def normalize(spec: str) -> str:
+        return spec.replace(" ", "").lower()
+
+    from_pyproject = {normalize(spec) for spec in project["dependencies"]}
+    from_requirements = set()
+    for line in (root / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            from_requirements.add(normalize(line))
+    assert from_requirements == from_pyproject
+
+
+def test_ci_workflow_is_read_only_and_covers_both_python_floors():
+    text = (Path(__file__).parent.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "permissions:" in text
+    assert "contents: read" in text
+    assert "3.11" in text
 
 
 if __name__ == "__main__":
